@@ -1,0 +1,268 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── Authentication ───
+model User {
+  id            String    @id @default(uuid())
+  name          String
+  email         String    @unique
+  password      String
+  role          String    @default("user") // admin, user
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@map("users")
+}
+
+// ─── Financial Accounts ───
+model FinancialAccount {
+  id          String   @id @default(uuid())
+  name        String
+  type        String   // banco, caixa, carteira_digital
+  balance     Float    @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  expenses        Expense[]
+  commissions     Commission[]
+  lotInstallments LotInstallment[]
+  incomeEntries   IncomeEntry[]
+  constructionCosts ConstructionCost[]
+
+  @@map("financial_accounts")
+}
+
+// ─── Module 1: Expenses (Despesas) ───
+model Supplier {
+  id        String    @id @default(uuid())
+  name      String
+  document  String?   // CNPJ/CPF
+  phone     String?
+  email     String?
+  createdAt DateTime  @default(now())
+
+  expenses  Expense[]
+
+  @@map("suppliers")
+}
+
+model Expense {
+  id              String           @id @default(uuid())
+  description     String
+  amount          Float
+  paymentDate     DateTime
+  paymentMethod   String           // PIX, Boleto, Cartão, Dinheiro, Transferência
+  notes           String?
+  category        String?          // administrativa, operacional, etc.
+  supplierId      String?
+  supplier        Supplier?        @relation(fields: [supplierId], references: [id])
+  accountId       String
+  account         FinancialAccount @relation(fields: [accountId], references: [id])
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  attachments     Attachment[]
+
+  @@map("expenses")
+}
+
+// ─── Module 1: Brokers & Commissions ───
+model Broker {
+  id              String       @id @default(uuid())
+  name            String
+  email           String?
+  phone           String?
+  document        String?      // CPF
+  creci           String?      // Registro profissional
+  status          String       @default("active") // active, inactive
+  joinDate        DateTime     @default(now())
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  commissions     Commission[]
+
+  @@map("brokers")
+}
+
+model Property {
+  id              String       @id @default(uuid())
+  reference       String       @unique // Referência do imóvel
+  name            String
+  address         String?
+  type            String?      // casa, apartamento, terreno, lote, comercial
+  status          String       @default("available") // available, sold, reserved
+  value           Float?
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  commissions     Commission[]
+  incomeEntries   IncomeEntry[]
+
+  @@map("properties")
+}
+
+model Commission {
+  id              String           @id @default(uuid())
+  brokerId        String
+  broker          Broker           @relation(fields: [brokerId], references: [id])
+  propertyId      String
+  property        Property         @relation(fields: [propertyId], references: [id])
+  saleDate        DateTime
+  amount          Float
+  paymentDate     DateTime?
+  paymentMethod   String?
+  status          String           @default("pending") // pending, paid, overdue
+  accountId       String?
+  account         FinancialAccount? @relation(fields: [accountId], references: [id])
+  notes           String?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  attachments     Attachment[]
+
+  @@map("commissions")
+}
+
+// ─── Module 1: Investment Lots ───
+model InvestmentLot {
+  id              String           @id @default(uuid())
+  description     String
+  totalValue      Float
+  totalInstallments Int
+  status          String           @default("active") // active, completed
+  notes           String?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  installments    LotInstallment[]
+
+  @@map("investment_lots")
+}
+
+model LotInstallment {
+  id              String           @id @default(uuid())
+  lotId           String
+  lot             InvestmentLot    @relation(fields: [lotId], references: [id], onDelete: Cascade)
+  installmentNumber Int
+  amount          Float
+  dueDate         DateTime
+  paymentDate     DateTime?
+  paymentMethod   String?
+  status          String           @default("pending") // pending, paid, overdue
+  accountId       String?
+  account         FinancialAccount? @relation(fields: [accountId], references: [id])
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  attachments     Attachment[]
+
+  @@map("lot_installments")
+}
+
+// ─── Module 1: Income Entries ───
+model IncomeEntry {
+  id              String           @id @default(uuid())
+  description     String?
+  amount          Float
+  receiptDate     DateTime
+  propertyId      String?
+  property        Property?        @relation(fields: [propertyId], references: [id])
+  accountId       String
+  account         FinancialAccount @relation(fields: [accountId], references: [id])
+  notes           String?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  attachments     Attachment[]
+
+  @@map("income_entries")
+}
+
+// ─── Module 2: Construction Management ───
+model ConstructionSite {
+  id              String             @id @default(uuid())
+  name            String
+  address         String?
+  status          String             @default("in_progress") // in_progress, completed, paused
+  startDate       DateTime?
+  estimatedEnd    DateTime?
+  budget          Float?
+  notes           String?
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+
+  costs           ConstructionCost[]
+
+  @@map("construction_sites")
+}
+
+model ConstructionCost {
+  id              String             @id @default(uuid())
+  siteId          String
+  site            ConstructionSite   @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  description     String
+  amount          Float
+  paymentDate     DateTime
+  beneficiary     String             // Para quem foi pago
+  paymentMethod   String
+  category        String             // mao_de_obra, materiais, despesas_gerais, documentacao
+  stage           String?            // fundacao, estrutura, acabamento, instalacoes, etc.
+  accountId       String?
+  account         FinancialAccount?  @relation(fields: [accountId], references: [id])
+  notes           String?
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+
+  attachments     Attachment[]
+
+  @@map("construction_costs")
+}
+
+// ─── Module 3: Attachments ───
+model Attachment {
+  id              String    @id @default(uuid())
+  filename        String
+  originalName    String
+  mimetype        String
+  size            Int
+  path            String
+  
+  // Polymorphic relations
+  expenseId       String?
+  expense         Expense?          @relation(fields: [expenseId], references: [id], onDelete: Cascade)
+  commissionId    String?
+  commission      Commission?       @relation(fields: [commissionId], references: [id], onDelete: Cascade)
+  installmentId   String?
+  installment     LotInstallment?   @relation(fields: [installmentId], references: [id], onDelete: Cascade)
+  incomeId        String?
+  income          IncomeEntry?      @relation(fields: [incomeId], references: [id], onDelete: Cascade)
+  constructionCostId String?
+  constructionCost ConstructionCost? @relation(fields: [constructionCostId], references: [id], onDelete: Cascade)
+
+  createdAt       DateTime  @default(now())
+
+  @@map("attachments")
+}
+
+// ─── Module 3: Notifications ───
+model Notification {
+  id              String    @id @default(uuid())
+  type            String    // payment_due, lot_due, commission_pending, alert
+  title           String
+  message         String
+  severity        String    @default("info") // info, warning, critical
+  isRead          Boolean   @default(false)
+  actionUrl       String?
+  relatedId       String?   // ID of related entity
+  relatedType     String?   // expense, commission, lot, etc.
+  dueDate         DateTime?
+  createdAt       DateTime  @default(now())
+
+  @@map("notifications")
+}
